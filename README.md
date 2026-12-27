@@ -27,8 +27,6 @@ The entire deployment process is automated through a Jenkins Declarative Pipelin
 
 ## Implementation
 
-## Project Implementation
-
 ### Step 1: Create AWS EC2 Infrastructure
 
 Created separate Linux EC2 instances to distribute the CI/CD workload across multiple machines.
