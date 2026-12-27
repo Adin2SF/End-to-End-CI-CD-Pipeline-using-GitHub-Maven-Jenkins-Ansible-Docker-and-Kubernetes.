@@ -23,10 +23,6 @@ The entire deployment process is automated through a Jenkins Declarative Pipelin
 - **Command-Line Tools:** AWS CLI, kubectl, eksctl
 - **Application Server:** Apache Tomcat
 
-### Pipeline Workflow
-
-GitHub → Jenkins → Maven Build → SonarQube Analysis → Nexus Artifact Upload → Docker Image Build → Docker Hub Push → Kubernetes Deployment on Amazon EKS
-
 ---
 
 ## Implementation
@@ -154,23 +150,32 @@ The credential is securely injected into the pipeline using Jenkins Credentials 
 - Use the Declarative Pipeline syntax.
 - Configure the agent label as ansible-node.
 - Save and execute the job.
+
 CI/CD Pipeline Execution
+
 The Jenkins pipeline consists of three main stages.
+
 Stage 1: Git Clone
+
 Jenkins retrieves the application source code from the GitHub repository.
+
 git branch: 'main',
     url: 'https://github.com/Adin2SF/CI-CD-Pipeline-using-Jenkins-SonarQube-Nexus-Docker-and-Kubernetes.git'
+
 Stage 2: Maven Build
 Maven compiles the Java application, executes the configured build lifecycle and generates the WAR artifact.
 mvn clean package
+
 The generated artifact is:
 application/target/maven-web-app.war
+
 Stage 3: Execute Ansible Playbook
 Jenkins invokes the Ansible playbook from the Ansible Control Node.
 ansible-playbook \
   -i ansible/inventory.ini \
   ansible/deploy.yml \
   --extra-vars "app_image=DOCKERHUB_USERNAME/mavenwebapp:BUILD_NUMBER"
+
 The playbook automates Docker image creation, Docker Hub publishing and Kubernetes deployment.
 Docker Image Creation
 The Docker Host receives the WAR artifact and Dockerfile from the Ansible Control Node.
