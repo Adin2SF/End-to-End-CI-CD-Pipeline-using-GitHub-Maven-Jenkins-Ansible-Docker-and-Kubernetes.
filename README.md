@@ -27,201 +27,113 @@ The entire deployment process is automated through a Jenkins Declarative Pipelin
 
 ## Implementation
 
-1. Jenkins Server Setup
-- Launch a Linux EC2 instance.
-- Install Java and Jenkins.
-- Configure Jenkins initial administration.
-- Install the required Jenkins plugins.
-- Configure Maven under Global Tool Configuration.
-- Configure the Ansible Control Node as a Jenkins agent.
-2. Ansible Control Node Setup
-- Launch a separate Linux EC2 instance.
-- Create a dedicated ansadmin user.
-- Install Java 17, Git and Ansible.
-- Generate SSH key pairs for remote communication.
-- Configure SSH access to the Docker Host and EKS Host.
-- Add both managed nodes to the Ansible inventory.
-- Verify connectivity using the Ansible ping module.
-Verify connectivity:
-ansible all -i ansible/inventory.ini -m ping
-3. Docker Host Setup
-- Launch a Linux EC2 instance.
-- Install Docker.
-- Start and enable the Docker service.
-- Configure the ansadmin user with the required Docker permissions.
-- Configure SSH connectivity from the Ansible Control Node.
-- Verify Docker installation.
-sudo systemctl start docker
-sudo systemctl enable docker
-sudo systemctl status docker
-4. Amazon EKS Host Setup
-An existing Amazon EKS cluster is used for Kubernetes deployment.
-- Launch or reuse the EKS Management EC2 instance.
-- Install AWS CLI.
-- Install kubectl.
-- Install eksctl.
-- Configure the EC2 instance with an appropriate IAM role.
-- Configure the Kubernetes cluster access.
-- Provide the ansadmin user with the required kubeconfig and permissions.
-Configure the EKS cluster:
-aws eks update-kubeconfig \
-  --region ap-south-1 \
-  --name <cluster-name>
-Verify cluster connectivity:
-kubectl get nodes
-Ansible Configuration
-Ansible is used as the central automation tool to manage the Docker Host and EKS Host.
-1. SSH Authentication
-SSH key-based authentication is configured between the Ansible Control Node and both managed nodes.
+## Project Implementation
 
-Generate SSH keys:
-ssh-keygen -t ed25519
-Copy the public key to the managed hosts:
-ssh-copy-id ansadmin@docker-host
-ssh-copy-id ansadmin@eks-host
-2. Inventory Configuration
-The Ansible inventory file contains the managed hosts and their connection details.
+### Step 1: Create AWS EC2 Infrastructure
 
-File: ansible/inventory.ini
+Created separate Linux EC2 instances to distribute the CI/CD workload across multiple machines.
 
-The inventory contains two groups:
-- docker_host – Docker EC2 instance.
-- eks_host – EKS Management EC2 instance.
-Private IP addresses and SSH connection settings are maintained in the inventory.
-3. Ansible Playbook
-File: ansible/deploy.yml
+- Launched an EC2 instance for the Docker Host and installed Docker.
+- Reused the existing EKS Management Host and configured the Amazon EKS cluster.
+- Launched a separate EC2 instance for the Ansible Control Node and installed Ansible.
+- Created a Jenkins Server to manage and execute the CI/CD pipeline.
 
-The playbook contains two major plays.
+### Step 2: Configure Ansible Control Node and Managed Nodes
 
-Play 1: Docker Image Creation and Publishing
+Configured the Ansible Control Node to remotely manage the Docker Host and EKS Management Host.
 
-Tasks performed on the Docker Host:
-1. Create an application directory.
-2. Copy the generated WAR artifact.
-3. Copy the Dockerfile.
-4. Authenticate with Docker Hub using Jenkins-provided credentials.
-5. Build the Docker image.
-6. Push the Docker image to Docker Hub.
-Play 2: Kubernetes Deployment
+- Created a dedicated `ansadmin` user on the Ansible Control Node and both managed nodes.
+- Generated SSH key pairs on the Ansible Control Node.
+- Configured passwordless SSH authentication between the Ansible Control Node and the managed nodes.
+- Created an Ansible inventory file containing the private IP addresses of the Docker Host and EKS Management Host.
+- Grouped the managed machines into `docker_host` and `eks_host` in the inventory file.
+- Verified connectivity between the control node and managed nodes using the Ansible ad-hoc ping command.
 
-Tasks performed on the EKS Host:
-1. Create the Kubernetes deployment directory.
-2. Copy the Kubernetes manifest.
-3. Update the container image reference.
-4. Execute kubectl apply.
-5. Deploy the application to Amazon EKS.
-Jenkins Configuration
-1. Configure Ansible Control Node as Jenkins Agent
-Navigate to:
+### Step 3: Configure Jenkins Controller-Agent Architecture
 
-Manage Jenkins → Nodes → New Node
+Configured the Ansible Control Node as a Jenkins agent to distribute pipeline execution workload and reduce resource consumption on the Jenkins Controller.
 
-Configure the following:
-Parameter	Configuration
-Node Name	Ansible-CN
-Remote Root Directory	/home/ansadmin/jenkins-agent
-Labels	ansible-node
-Usage	Only build jobs with label expressions
-Launch Method	Launch agents via SSH
-Credentials	SSH credentials for ansadmin
-The Ansible Control Node acts as the Jenkins agent and executes the Maven build and Ansible automation tasks.
-2. Configure Maven
-Navigate to:
+- Connected the Ansible Control Node to the Jenkins Server using SSH-based agent configuration.
+- Configured the agent label as `ansible-node`.
+- Installed and configured Java and the required build dependencies on the agent.
+- Configured Maven as a global tool in Jenkins.
+- Verified successful communication between the Jenkins Controller and Ansible Control Node.
 
-Manage Jenkins → Tools → Maven Installations
+### Step 4: Configure Docker Host
 
-Configure Maven with the name:
+Prepared the Docker Host for automated container image creation and publishing.
 
-Maven-3.9.9
-3. Configure Docker Hub Credentials
-Navigate to:
+- Installed Docker and configured the Docker service.
+- Enabled Docker to start automatically during system boot.
+- Configured the `ansadmin` user with the required Docker permissions.
+- Verified Docker installation and service availability.
+- Established SSH connectivity from the Ansible Control Node to the Docker Host.
 
-Manage Jenkins → Credentials → Global Credentials
+### Step 5: Configure Amazon EKS Management Host
 
-Create a username/password credential with the ID:
+Prepared the EKS Management Host to execute Kubernetes deployment operations.
 
-dockerhub-creds
+- Installed and configured AWS CLI, kubectl and eksctl.
+- Configured the EC2 instance with the appropriate IAM permissions for Amazon EKS access.
+- Configured Kubernetes cluster access for the `ansadmin` user.
+- Verified cluster connectivity and Kubernetes worker nodes using `kubectl get nodes`.
+- Established SSH connectivity from the Ansible Control Node to the EKS Management Host.
 
-The credential is securely injected into the pipeline using Jenkins Credentials Binding.
-4. Create Jenkins Pipeline Job
-- Create a new Jenkins item.
-- Select Pipeline.
-- Configure the pipeline script.
-- Use the Declarative Pipeline syntax.
-- Configure the agent label as ansible-node.
-- Save and execute the job.
+### Step 6: Develop Ansible Inventory and Playbook
 
-CI/CD Pipeline Execution
+Created Ansible configuration and automation files inside the project repository.
 
-The Jenkins pipeline consists of three main stages.
+- Configured `ansible.cfg` to define inventory location and execution settings.
+- Created `inventory.ini` to maintain Docker Host and EKS Management Host connection details.
+- Developed `deploy.yml` containing two separate Ansible plays.
 
-Stage 1: Git Clone
+The first play targets the Docker Host and performs the following operations:
 
-Jenkins retrieves the application source code from the GitHub repository.
+- Creates an application deployment directory.
+- Copies the Maven-generated WAR artifact and Dockerfile from the Ansible Control Node.
+- Authenticates with Docker Hub using credentials supplied securely through Jenkins.
+- Builds the Docker image using the copied application artifact.
+- Pushes the generated Docker image to Docker Hub.
 
-git branch: 'main',
-    url: 'https://github.com/Adin2SF/CI-CD-Pipeline-using-Jenkins-SonarQube-Nexus-Docker-and-Kubernetes.git'
+The second play targets the EKS Management Host and performs the following operations:
 
-Stage 2: Maven Build
-Maven compiles the Java application, executes the configured build lifecycle and generates the WAR artifact.
-mvn clean package
+- Creates a Kubernetes deployment directory.
+- Copies the Kubernetes deployment manifest.
+- Updates the container image reference with the newly published Docker image.
+- Executes `kubectl apply` to deploy the application to the Amazon EKS cluster.
 
-The generated artifact is:
-application/target/maven-web-app.war
+### Step 7: Configure Jenkins Pipeline
 
-Stage 3: Execute Ansible Playbook
-Jenkins invokes the Ansible playbook from the Ansible Control Node.
-ansible-playbook \
-  -i ansible/inventory.ini \
-  ansible/deploy.yml \
-  --extra-vars "app_image=DOCKERHUB_USERNAME/mavenwebapp:BUILD_NUMBER"
+Created a Jenkins Declarative Pipeline to automate the complete CI/CD workflow.
 
-The playbook automates Docker image creation, Docker Hub publishing and Kubernetes deployment.
-Docker Image Creation
-The Docker Host receives the WAR artifact and Dockerfile from the Ansible Control Node.
+Configured the pipeline to execute on the Ansible Control Node using the `ansible-node` agent label.
 
-The Docker image is created using:
-docker build -t DOCKERHUB_USERNAME/mavenwebapp:BUILD_NUMBER .
-The generated image is pushed to Docker Hub:
-docker push DOCKERHUB_USERNAME/mavenwebapp:BUILD_NUMBER
-The image is subsequently referenced by the Kubernetes deployment manifest.
-Kubernetes Deployment
-The Ansible playbook copies the Kubernetes manifest to the EKS Management Host.
+The pipeline consists of three major stages:
 
-The deployment is triggered using:
-kubectl apply -f deploy.yml
-The Kubernetes manifest defines:
-- Application Deployment.
-- Two application replicas.
-- Container port 8080.
-- LoadBalancer Service.
-- External access through the AWS load balancer integration.
-Kubernetes pulls the Docker image from Docker Hub and deploys the application inside the EKS cluster.
-Verification and Testing
-After successful pipeline execution, verify the following components.
-1. Verify Docker Image
-On Docker Host:
-docker images
-2. Verify Docker Hub
-Check the published application image in the Docker Hub repository.
-3. Verify Kubernetes Nodes
-kubectl get nodes
-4. Verify Kubernetes Pods
-kubectl get pods
-5. Verify Deployment
-kubectl get deployments
-6. Verify Services
-kubectl get services
-7. Verify Application Access
-Retrieve the LoadBalancer endpoint:
-kubectl get svc
-Access the application using the external LoadBalancer endpoint.
+**Stage 1 – Git Clone:** Jenkins retrieves the application source code from the GitHub repository using Git integration.
 
-### 9. Deployment Verification and Cleanup
+**Stage 2 – Maven Build:** Maven compiles the Java application, executes the build lifecycle and generates the WAR artifact inside the application's target directory.
 
-After successful pipeline execution, the Kubernetes Pods and Services are checked to verify application deployment.
+**Stage 3 – Execute Ansible Playbook:** Jenkins invokes the Ansible playbook from the Ansible Control Node. The playbook transfers the WAR artifact and Dockerfile to the Docker Host, builds the Docker image, pushes it to Docker Hub, copies the Kubernetes manifest to the EKS Management Host and deploys the application to Amazon EKS.
 
-The LoadBalancer DNS name is used to access the deployed application.
+Configured Jenkins credentials to securely provide Docker Hub authentication details during pipeline execution.
+
+### Step 8: Execute and Verify CI/CD Pipeline
+
+Triggered the Jenkins pipeline and verified the execution of all stages.
+
+- Verified successful GitHub source code retrieval.
+- Verified Maven build completion and WAR artifact generation.
+- Verified Ansible connectivity and playbook execution.
+- Verified Docker image creation on the Docker Host.
+- Verified successful image publishing to Docker Hub.
+- Verified Kubernetes deployment on the Amazon EKS cluster.
+- Checked application pods, deployments and services using kubectl commands.
+- Verified application accessibility through the Kubernetes LoadBalancer service.
+
+### Final Outcome
+
+Implemented an automated CI/CD workflow integrating Jenkins, GitHub, Maven, Ansible, Docker and Amazon EKS. The implementation distributes build and deployment responsibilities across dedicated infrastructure nodes and automates application packaging, container image publishing and Kubernetes deployment through a Jenkins pipeline.
 
 After completing the project, unused AWS resources such as EC2 instances, Load Balancers, NAT Gateways, EBS Volumes and Network Interfaces should be reviewed and cleaned up to avoid unnecessary AWS charges.
 
