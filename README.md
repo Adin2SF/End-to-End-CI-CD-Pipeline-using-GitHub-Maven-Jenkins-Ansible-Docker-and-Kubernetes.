@@ -1,8 +1,9 @@
-# CI/CD Pipeline using Jenkins, SonarQube, Nexus, Docker and Kubernetes
+# CI/CD Pipeline Using Jenkins, Ansible, Maven, Docker & Kubernetes (Amazon EKS)
 
 ## Overview
-This project demonstrates the implementation of an automated CI/CD pipeline for a Java web application using Jenkins, Maven, SonarQube, Nexus Repository Manager, Docker, Docker Hub and Kubernetes on Amazon EKS.
-The objective is to automate the application delivery process, starting from source code retrieval and build execution to code quality analysis, artifact management, container image publishing and Kubernetes deployment.
+This project implements an end-to-end CI/CD pipeline using Jenkins, Ansible, Maven, Docker and Kubernetes on AWS. The pipeline automates the process of retrieving application source code from GitHub, building the Java web application using Maven, executing Ansible playbooks for remote automation, creating a Docker image, publishing it to Docker Hub, and deploying the application to an Amazon EKS cluster. To distribute the workload and reduce resource consumption on the Jenkins controller, a dedicated Ansible Control Node is configured as a Jenkins agent. Ansible manages two remote machines: a Docker Host and an EKS Management Host.
+
+The entire deployment process is automated through a Jenkins Declarative Pipeline.
 
 ## Architecture Diagram
 
@@ -12,10 +13,11 @@ The objective is to automate the application delivery process, starting from sou
 
 - **Cloud:** AWS EC2, Amazon EKS, IAM
 - **CI/CD:** Jenkins
-- **Build Tool:** Maven
+- **Build Tool:** Apache Maven
+- **Configuration Management:** Ansible
 - **Version Control:** Git, GitHub
 - **Code Quality:** SonarQube
-- **Artifact Repository:** Nexus Repository Manager 3
+- **Artifact Repository:** Nexus Repository Manager
 - **Containerization:** Docker, Docker Hub
 - **Container Orchestration:** Kubernetes
 - **Command-Line Tools:** AWS CLI, kubectl, eksctl
@@ -29,194 +31,186 @@ GitHub → Jenkins → Maven Build → SonarQube Analysis → Nexus Artifact Upl
 
 ## Implementation
 
-## Project Implementation
-
-### 1. Infrastructure Setup on AWS
-
-The project infrastructure was prepared using AWS EC2 and Amazon EKS.
-
-The required EC2 instances were launched to host the Jenkins server, SonarQube server and Nexus Repository Manager.
-
-The EKS management host was configured to manage the Kubernetes cluster.
-
-The following infrastructure components were configured:
-
-- EKS Management Host – Ubuntu EC2 (`t2.micro`)
-- Jenkins Server – Ubuntu EC2 (`t2.medium`)
-- SonarQube Server – Amazon Linux EC2 (`t2.medium`)
-- Nexus Server – Linux EC2
-- Amazon EKS Cluster – `adi-cluster`
-- AWS Region – `ap-south-1`
-
-Security Groups were configured to provide the required connectivity between the services.
-
-### 2. Amazon EKS Cluster Configuration
-
-An Ubuntu EC2 instance was configured as the EKS Management Host.
-
-The required command-line tools were installed:
-
-- kubectl
-- AWS CLI
-- eksctl
-
-An IAM role was configured for the EC2 instances to provide the necessary AWS permissions.
-
-The Kubernetes cluster was created using `eksctl` with the cluster name `adi-cluster` in the `ap-south-1` region.
-
-Cluster connectivity was verified using:
-
-```bash
+1. Jenkins Server Setup
+- Launch a Linux EC2 instance.
+- Install Java and Jenkins.
+- Configure Jenkins initial administration.
+- Install the required Jenkins plugins.
+- Configure Maven under Global Tool Configuration.
+- Configure the Ansible Control Node as a Jenkins agent.
+2. Ansible Control Node Setup
+- Launch a separate Linux EC2 instance.
+- Create a dedicated ansadmin user.
+- Install Java 17, Git and Ansible.
+- Generate SSH key pairs for remote communication.
+- Configure SSH access to the Docker Host and EKS Host.
+- Add both managed nodes to the Ansible inventory.
+- Verify connectivity using the Ansible ping module.
+Verify connectivity:
+ansible all -i ansible/inventory.ini -m ping
+3. Docker Host Setup
+- Launch a Linux EC2 instance.
+- Install Docker.
+- Start and enable the Docker service.
+- Configure the ansadmin user with the required Docker permissions.
+- Configure SSH connectivity from the Ansible Control Node.
+- Verify Docker installation.
+sudo systemctl start docker
+sudo systemctl enable docker
+sudo systemctl status docker
+4. Amazon EKS Host Setup
+An existing Amazon EKS cluster is used for Kubernetes deployment.
+- Launch or reuse the EKS Management EC2 instance.
+- Install AWS CLI.
+- Install kubectl.
+- Install eksctl.
+- Configure the EC2 instance with an appropriate IAM role.
+- Configure the Kubernetes cluster access.
+- Provide the ansadmin user with the required kubeconfig and permissions.
+Configure the EKS cluster:
+aws eks update-kubeconfig \
+  --region ap-south-1 \
+  --name <cluster-name>
+Verify cluster connectivity:
 kubectl get nodes
-```
+Ansible Configuration
+Ansible is used as the central automation tool to manage the Docker Host and EKS Host.
+1. SSH Authentication
+SSH key-based authentication is configured between the Ansible Control Node and both managed nodes.
 
-### 3. Jenkins Server Setup
+Generate SSH keys:
+ssh-keygen -t ed25519
+Copy the public key to the managed hosts:
+ssh-copy-id ansadmin@docker-host
+ssh-copy-id ansadmin@eks-host
+2. Inventory Configuration
+The Ansible inventory file contains the managed hosts and their connection details.
 
-An Ubuntu EC2 instance (`t2.medium`) was configured as the Jenkins automation server.
+File: ansible/inventory.ini
 
-Java 17 and Jenkins were installed and configured.
+The inventory contains two groups:
+- docker_host – Docker EC2 instance.
+- eks_host – EKS Management EC2 instance.
+Private IP addresses and SSH connection settings are maintained in the inventory.
+3. Ansible Playbook
+File: ansible/deploy.yml
 
-Docker was installed on the Jenkins server to support container image creation.
+The playbook contains two major plays.
 
-AWS CLI and kubectl were also configured to allow Jenkins to interact with AWS and deploy applications to Amazon EKS.
+Play 1: Docker Image Creation and Publishing
 
-The required Jenkins plugins and global tool configurations were prepared, including Maven integration and the plugins required for SonarQube and Nexus.
+Tasks performed on the Docker Host:
+1. Create an application directory.
+2. Copy the generated WAR artifact.
+3. Copy the Dockerfile.
+4. Authenticate with Docker Hub using Jenkins-provided credentials.
+5. Build the Docker image.
+6. Push the Docker image to Docker Hub.
+Play 2: Kubernetes Deployment
 
-Maven was configured under:
+Tasks performed on the EKS Host:
+1. Create the Kubernetes deployment directory.
+2. Copy the Kubernetes manifest.
+3. Update the container image reference.
+4. Execute kubectl apply.
+5. Deploy the application to Amazon EKS.
+Jenkins Configuration
+1. Configure Ansible Control Node as Jenkins Agent
+Navigate to:
 
-`Manage Jenkins → Tools → Maven Installations`
+Manage Jenkins → Nodes → New Node
 
-The configured Maven installation name used in the project is:
+Configure the following:
+Parameter	Configuration
+Node Name	Ansible-CN
+Remote Root Directory	/home/ansadmin/jenkins-agent
+Labels	ansible-node
+Usage	Only build jobs with label expressions
+Launch Method	Launch agents via SSH
+Credentials	SSH credentials for ansadmin
+The Ansible Control Node acts as the Jenkins agent and executes the Maven build and Ansible automation tasks.
+2. Configure Maven
+Navigate to:
 
-`Maven-3.9.9`
+Manage Jenkins → Tools → Maven Installations
 
-### 4. SonarQube Server Setup and Jenkins Integration
+Configure Maven with the name:
 
-A separate Amazon Linux EC2 instance (`t2.medium`) was configured for SonarQube.
+Maven-3.9.9
+3. Configure Docker Hub Credentials
+Navigate to:
 
-Docker was installed and SonarQube was launched as a Docker container using:
+Manage Jenkins → Credentials → Global Credentials
 
-```bash
-docker run -d \
-  --name sonarqube \
-  -p 9000:9000 \
-  -p 9092:9092 \
-  sonarqube:lts-community
-```
+Create a username/password credential with the ID:
 
-Port `9000` was configured in the EC2 Security Group to access the SonarQube dashboard.
+dockerhub-creds
 
-The initial login was completed, and an authentication token was generated.
+The credential is securely injected into the pipeline using Jenkins Credentials Binding.
+4. Create Jenkins Pipeline Job
+- Create a new Jenkins item.
+- Select Pipeline.
+- Configure the pipeline script.
+- Use the Declarative Pipeline syntax.
+- Configure the agent label as ansible-node.
+- Save and execute the job.
+CI/CD Pipeline Execution
+The Jenkins pipeline consists of three main stages.
+Stage 1: Git Clone
+Jenkins retrieves the application source code from the GitHub repository.
+git branch: 'main',
+    url: 'https://github.com/Adin2SF/CI-CD-Pipeline-using-Jenkins-SonarQube-Nexus-Docker-and-Kubernetes.git'
+Stage 2: Maven Build
+Maven compiles the Java application, executes the configured build lifecycle and generates the WAR artifact.
+mvn clean package
+The generated artifact is:
+application/target/maven-web-app.war
+Stage 3: Execute Ansible Playbook
+Jenkins invokes the Ansible playbook from the Ansible Control Node.
+ansible-playbook \
+  -i ansible/inventory.ini \
+  ansible/deploy.yml \
+  --extra-vars "app_image=DOCKERHUB_USERNAME/mavenwebapp:BUILD_NUMBER"
+The playbook automates Docker image creation, Docker Hub publishing and Kubernetes deployment.
+Docker Image Creation
+The Docker Host receives the WAR artifact and Dockerfile from the Ansible Control Node.
 
-The SonarQube Scanner plugin was installed in Jenkins.
+The Docker image is created using:
+docker build -t DOCKERHUB_USERNAME/mavenwebapp:BUILD_NUMBER .
+The generated image is pushed to Docker Hub:
+docker push DOCKERHUB_USERNAME/mavenwebapp:BUILD_NUMBER
+The image is subsequently referenced by the Kubernetes deployment manifest.
+Kubernetes Deployment
+The Ansible playbook copies the Kubernetes manifest to the EKS Management Host.
 
-The authentication token was securely stored in Jenkins Credentials using the ID `Sonartoken`.
-
-The SonarQube server was configured under:
-
-`Manage Jenkins → System → SonarQube servers`
-
-The configured server name used in the pipeline is:
-
-`sonar-9.9.3`
-
-A `Code Review` stage was added to the Jenkins pipeline to execute Maven SonarQube analysis and submit the results to the SonarQube server.
-
-### 5. Nexus Repository Manager Setup and Jenkins Integration
-
-A separate Linux EC2 instance was configured for Nexus Repository Manager 3.
-
-Docker was installed, and Nexus was launched using:
-
-```bash
-docker run -d \
-  -p 8081:8081 \
-  --name nexus \
-  sonatype/nexus3
-```
-
-Port `8081` was enabled in the EC2 Security Group to access the Nexus dashboard.
-
-The initial administrator password was retrieved from the running Docker container using:
-
-```bash
-docker ps
-
-docker exec -it <container-id> /bin/bash
-
-cat /nexus-data/admin.password
-```
-
-After logging in, the administrator password was reset.
-
-A hosted Maven repository was created for storing application artifacts.
-
-The Nexus Artifact Uploader plugin was installed in Jenkins, and Nexus credentials were configured in Jenkins Credentials.
-
-The `Nexus Upload` stage was included in the pipeline to publish the generated Maven WAR artifact to the configured Nexus repository.
-
-### 6. Docker Image Creation and Docker Hub Integration
-
-Docker was configured on the Jenkins server to build container images.
-
-A Dockerfile was maintained inside the project's `docker/` directory.
-
-After the Maven build generated the WAR artifact, Jenkins used the Dockerfile to package the application into a Docker image.
-
-A Docker Hub repository was created to store the application image.
-
-Docker Hub credentials were securely configured in Jenkins Credentials.
-
-The pipeline was configured with two stages:
-
-- `Docker Image` – Builds the Docker image using the application artifact.
-- `Image Push` – Authenticates with Docker Hub and pushes the image to the configured repository.
-
-This makes the application image available for deployment on the Kubernetes cluster.
-
-### 7. Kubernetes Deployment on Amazon EKS
-
-The Kubernetes configuration files are maintained in the project's `kubernetes/` directory.
-
-The Deployment manifest defines the application container, image, replica count and container port.
-
-The Service manifest exposes the application through a Kubernetes LoadBalancer Service.
-
-The Jenkins pipeline uses `kubectl apply` to deploy the Kubernetes manifests to the Amazon EKS cluster.
-
-After deployment, the Kubernetes resources are verified using:
-
-```bash
+The deployment is triggered using:
+kubectl apply -f deploy.yml
+The Kubernetes manifest defines:
+- Application Deployment.
+- Two application replicas.
+- Container port 8080.
+- LoadBalancer Service.
+- External access through the AWS load balancer integration.
+Kubernetes pulls the Docker image from Docker Hub and deploys the application inside the EKS cluster.
+Verification and Testing
+After successful pipeline execution, verify the following components.
+1. Verify Docker Image
+On Docker Host:
+docker images
+2. Verify Docker Hub
+Check the published application image in the Docker Hub repository.
+3. Verify Kubernetes Nodes
 kubectl get nodes
-
+4. Verify Kubernetes Pods
 kubectl get pods
-
+5. Verify Deployment
 kubectl get deployments
-
+6. Verify Services
+kubectl get services
+7. Verify Application Access
+Retrieve the LoadBalancer endpoint:
 kubectl get svc
-```
-
-Once the LoadBalancer receives an external address, the application can be accessed through its DNS name.
-
-### 8. End-to-End CI/CD Pipeline Execution
-
-The complete workflow is orchestrated through a Jenkins Declarative Pipeline.
-
-The pipeline consists of the following stages:
-
-| Stage | Implementation |
-|---|---|
-| Clone Repo | Retrieves application source code from GitHub |
-| Maven Build | Builds the Java application and generates the WAR artifact |
-| Code Review | Performs code quality analysis using SonarQube |
-| Nexus Upload | Uploads the WAR artifact to Nexus Repository Manager |
-| Docker Image | Builds the application Docker image |
-| Image Push | Pushes the Docker image to Docker Hub |
-| K8S Deploy | Deploys the application to Amazon EKS |
-
-The pipeline connects source control, code analysis, artifact management, containerization and Kubernetes deployment into a unified delivery workflow.
-
-![CI/CD Pipeline](pipeline2.png)
+Access the application using the external LoadBalancer endpoint.
 
 ### 9. Deployment Verification and Cleanup
 
