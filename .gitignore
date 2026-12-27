@@ -1,0 +1,20 @@
+# Maven
+**/target/
+*.class
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Secrets and local configuration
+.env
+*.pem
+*.key
+kubeconfig
+.kube/
+credentials*

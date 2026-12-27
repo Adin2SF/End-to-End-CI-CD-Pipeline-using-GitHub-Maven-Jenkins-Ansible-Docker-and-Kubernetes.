@@ -1,0 +1,62 @@
+
+# Kubernetes Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: maven-web-app
+  labels:
+    app: maven-web-app
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: maven-web-app
+  template:
+    metadata:
+      labels:
+        app: maven-web-app
+    spec:
+      containers:
+        - name: maven-web-app
+          image: alphanov/mavenwebapp
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+
+---
+# Kubernetes Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: maven-web-app
+  labels:
+    app: maven-web-app
+spec:
+  type: LoadBalancer
+  selector:
+    app: maven-web-app
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+      protocol: TCP
