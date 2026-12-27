@@ -6,7 +6,7 @@ The objective is to automate the application delivery process, starting from sou
 
 ## Architecture Diagram
 
-![CI/CD Architecture](project2.png)
+![Workflow](description.png)
 
 ### Technologies Used
 
