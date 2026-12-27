@@ -1,0 +1,95 @@
+
+---
+# PLAY 1: Docker image creation and publishing
+
+- name: Build and push Docker image
+  hosts: docker_host
+  become: true
+
+  vars:
+    docker_dir: /opt/maven-web-app
+
+  tasks:
+
+    - name: Create application directory
+      ansible.builtin.file:
+        path: "{{ docker_dir }}"
+        state: directory
+        mode: '0755'
+
+    - name: Copy application WAR
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../application/target/maven-web-app.war"
+        dest: "{{ docker_dir }}/app.war"
+        mode: '0644'
+
+    - name: Copy Dockerfile
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../docker/Dockerfile"
+        dest: "{{ docker_dir }}/Dockerfile"
+        mode: '0644'
+
+    - name: Login to Docker Hub
+      ansible.builtin.command:
+        argv:
+          - docker
+          - login
+          - --username
+          - "{{ lookup('env', 'DOCKERHUB_USERNAME') }}"
+          - --password-stdin
+        stdin: "{{ lookup('env', 'DOCKERHUB_PASSWORD') }}"
+      no_log: true
+
+    - name: Build Docker image
+      ansible.builtin.command:
+        argv:
+          - docker
+          - build
+          - -t
+          - "{{ app_image }}"
+          - .
+        chdir: "{{ docker_dir }}"
+
+    - name: Push Docker image
+      ansible.builtin.command:
+        argv:
+          - docker
+          - push
+          - "{{ app_image }}"
+
+
+# PLAY 2: Kubernetes deployment
+
+- name: Deploy application to Amazon EKS
+  hosts: eks_host
+  become: false
+
+  tasks:
+
+    - name: Create Kubernetes directory
+      ansible.builtin.file:
+        path: /home/ansadmin/k8s-deployment
+        state: directory
+        mode: '0755'
+
+    - name: Copy Kubernetes manifest
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../kubernetes/deploy.yml"
+        dest: /home/ansadmin/k8s-deployment/deploy.yml
+        mode: '0644'
+
+    - name: Update Docker image in Kubernetes manifest
+      ansible.builtin.replace:
+        path: /home/ansadmin/k8s-deployment/deploy.yml
+        regexp: '^([ \t]*image:[ \t]*).*$'
+        replace: '\g<1>{{ app_image }}'
+
+    - name: Deploy application to Kubernetes
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - apply
+          - -f
+          - /home/ansadmin/k8s-deployment/deploy.yml
+      environment:
+        KUBECONFIG: /home/ansadmin/.kube/config

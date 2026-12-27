@@ -1,54 +1,86 @@
+
 pipeline {
-    agent any
-    
-    tools{
-        maven "Maven-3.9.6"
+
+    agent {
+        label 'ansible-node'
+    }
+
+    tools {
+        maven 'Maven-3.9.9'
+    }
+
+    options {
+        timestamps()
+        skipDefaultCheckout(true)
     }
 
     stages {
-        stage('Clone Repo') {
+
+        // STAGE 1: Clone GitHub repository
+
+        stage('Git Clone') {
             steps {
-                git 'https://github.com/Adin2SF/CI-CD-Pipeline-using-Jenkins-SonarQube-Nexus-Docker-and-Kubernetes.git'
+                git branch: 'main',
+                    url: 'https://github.com/Adin2SF/CI-CD-Pipeline-using-Jenkins-SonarQube-Nexus-Docker-and-Kubernetes.git'
             }
         }
+
+        // STAGE 2: Build Java application using Maven
+
         stage('Maven Build') {
             steps {
-               sh 'mvn clean package'
+                dir('application') {
+                    sh 'mvn -B clean package'
+                }
+
+                sh '''
+                    test -f application/target/maven-web-app.war
+                    echo "WAR file generated successfully"
+                '''
             }
         }
-        
-        stage('Code Review') {
-            steps{
-                withSonarQubeEnv('sonar-9.9.3') {
-        		   sh "mvn sonar:sonar"
-        	    }
-            }
-        }
-        
-        stage("Nexus Upload"){
-            steps{
-                nexusArtifactUploader artifacts: [[artifactId: '01-maven-web-app', classifier: '', file: 'target/maven-web-app.war', type: 'war']], credentialsId: 'nexus-server', groupId: 'alphanov', nexusUrl: '3.108.63.133:8081', nexusVersion: 'nexus3', protocol: 'http', repository: 'alphanov-snapshot-repo', version: '3.0-SNAPSHOT'
-            }
-        }
-        
-        stage('Docker Image') {
+
+        // STAGE 3: Execute Ansible Playbook
+
+        stage('Execute Playbook') {
             steps {
-               sh 'docker build -t alphanov/mavenwebapp .'
-            }
-        }
-        stage('Image Push') {
-            steps {
-                withCredentials([string(credentialsId: 'docker-acc-pwd-id', variable: 'dockerpwd')]) {
-                    sh "docker login -u alphanov -p ${dockerpwd}"
-                	sh "docker push alphanov/mavenwebapp"
+
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerhub-creds',
+                        usernameVariable: 'DOCKERHUB_USERNAME',
+                        passwordVariable: 'DOCKERHUB_PASSWORD'
+                    )
+                ]) {
+
+                    sh '''
+                        set -eu
+
+                        APP_IMAGE="${DOCKERHUB_USERNAME}/mavenwebapp:${BUILD_NUMBER}"
+
+                        echo "Executing Ansible deployment"
+
+                        ANSIBLE_CONFIG=ansible/ansible.cfg \
+                        ansible-playbook \
+                            -i ansible/inventory.ini \
+                            ansible/deploy.yml \
+                            --extra-vars "app_image=${APP_IMAGE}"
+                    '''
                 }
             }
         }
-        
-        stage('K8S Deploy') {
-            steps {
-               sh 'kubectl apply -f maven-web-app-deploy.yml'
-            }
+    }
+
+    post {
+
+        success {
+            echo 'CI/CD Pipeline executed successfully!'
+            echo 'Docker image pushed to Docker Hub.'
+            echo 'Application deployed to Amazon EKS.'
+        }
+
+        failure {
+            echo 'Pipeline failed. Check Jenkins console output.'
         }
     }
 }
