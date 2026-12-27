@@ -129,6 +129,8 @@ Triggered the Jenkins pipeline and verified the execution of all stages.
 - Checked application pods, deployments and services using kubectl commands.
 - Verified application accessibility through the Kubernetes LoadBalancer service.
 
+![Overall Process](process.png)
+
 ### Final Outcome
 
 Implemented an automated CI/CD workflow integrating Jenkins, GitHub, Maven, Ansible, Docker and Amazon EKS. The implementation distributes build and deployment responsibilities across dedicated infrastructure nodes and automates application packaging, container image publishing and Kubernetes deployment through a Jenkins pipeline.
